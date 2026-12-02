@@ -31,7 +31,7 @@ func TestDispatchLog(t *testing.T) {
 		t.Fatalf("incident station log %#v", assignedStation["data"])
 	}
 	assignedItem, _ := assignedRows[0].(map[string]any)
-	if assignedItem["action"] != "incident_assigned" || assignedItem["fire_station_id"] != pointID || assignedItem["fire_station_name"] != "Station 9" || assignedItem["resource_id"] != nil || assignedItem["assignment_id"] != nil {
+	if assignedItem["action"] != "incident_assigned" || assignedItem["fire_station_id"] != pointID || assignedItem["fire_station_name"] != "Station 9" || assignedItem["resource_id"] != nil || assignedItem["unit_name"] != nil || assignedItem["assignment_id"] != nil {
 		t.Fatalf("incident station row %#v", assignedItem)
 	}
 	requireStatus(t, do(t, app, http.MethodGet, "/dispatch/logs?incident_id=nope", ""), http.StatusBadRequest)
@@ -62,7 +62,7 @@ func TestDispatchLog(t *testing.T) {
 	}
 	for i, row := range rows {
 		item, _ := row.(map[string]any)
-		if item["action"] != want[i].action || item["role"] != want[i].role || item["assignment_id"] != assignmentID || item["resource_id"] != resourceID {
+		if item["action"] != want[i].action || item["role"] != want[i].role || item["assignment_id"] != assignmentID || item["resource_id"] != resourceID || item["unit_name"] != "Engine 12" {
 			t.Fatalf("row %d %#v", i, item)
 		}
 		if item["fire_station_id"] != pointID || item["fire_station_name"] != "Station 9" || item["fire_stations"] != nil {
@@ -120,7 +120,7 @@ func TestDispatchLogStationDrop(t *testing.T) {
 	}
 	putStation(stationA, "Station A", `"`+resourceID+`"`)
 	dropped := logRows(t, requireStatus(t, do(t, app, http.MethodGet, "/dispatch/logs?resource_id="+resourceID, ""), http.StatusOK))
-	if len(dropped) != 1 || dropped[0]["action"] != "station_assigned" || dropped[0]["fire_station_id"] != stationA || dropped[0]["fire_station_name"] != "Station A" || dropped[0]["assignment_id"] != nil {
+	if len(dropped) != 1 || dropped[0]["action"] != "station_assigned" || dropped[0]["fire_station_id"] != stationA || dropped[0]["fire_station_name"] != "Station A" || dropped[0]["unit_name"] != "Engine 4" || dropped[0]["assignment_id"] != nil {
 		t.Fatalf("drop %#v", dropped)
 	}
 

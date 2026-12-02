@@ -196,6 +196,7 @@ func NewApp(db *gorm.DB, pub services.Publisher, health HealthTargets, allowOrig
 	dispatch.Delete("/resource-shift-assignments/:id", assignmentHandler.Delete)
 
 	dispatch.Get("/logs", NewDispatchLogHandler(dispatchLogSvc).List)
+	dispatch.Post("/incidents/accepted-drivers", NewAcceptedDriverHandler(services.NewAcceptedDriverService(dispatchLogs, driverStore, resources)).List)
 	dispatch.Get("/assignments", dispatchAssignmentHandler.List)
 	dispatch.Post("/assignments", dispatchAssignmentHandler.Create)
 	dispatch.Get("/assignments/:id", dispatchAssignmentHandler.Get)

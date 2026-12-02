@@ -791,6 +791,7 @@ type DispatchLogResponse struct {
 	AssignmentID    *uuid.UUID `json:"assignment_id"`
 	IncidentID      *uuid.UUID `json:"incident_id"`
 	ResourceID      *uuid.UUID `json:"resource_id"`
+	UnitName        *string    `json:"unit_name"`
 	Role            *string    `json:"role"`
 	Action          string     `json:"action"`
 	FromStatus      *string    `json:"from_status"`
@@ -807,6 +808,14 @@ type DispatchLogFilter struct {
 	ResourceID    *uuid.UUID
 	AssignmentID  *uuid.UUID
 	FireStationID *uuid.UUID
+}
+
+// AcceptedDriver is the driver who accepted an incident.
+// DriverUserID is the unit's driver when that unit has one, otherwise the user who accepted.
+type AcceptedDriver struct {
+	IncidentID   uuid.UUID  `json:"incident_id"`
+	DriverUserID *uuid.UUID `json:"driver_user_id"`
+	DriverName   string     `json:"driver_name"`
 }
 
 // Occupancy is one scheduled or active assignment, with its shift clock when it has one.

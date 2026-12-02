@@ -32,12 +32,14 @@ func (s *DispatchLogService) List(ctx context.Context, filter models.DispatchLog
 		return nil, err
 	}
 	stations := s.stationsByIncident(ctx, rows)
-	homes := s.homeStationByResource(ctx, rows)
+	units := s.unitsByResource(ctx, rows)
 	out := make([]models.DispatchLogResponse, 0, len(rows))
 	for _, row := range rows {
 		item := row.Response()
+		unit := units[logID(row.ResourceID)]
+		item.UnitName = textPtr(unit.name)
 		if item.FireStationID == nil {
-			item.FireStationID, item.FireStationName = pickFireStation(stations[logID(row.IncidentID)], homes[logID(row.ResourceID)])
+			item.FireStationID, item.FireStationName = pickFireStation(stations[logID(row.IncidentID)], unit.home)
 		}
 		out = append(out, item)
 	}
@@ -109,8 +111,13 @@ func (s *DispatchLogService) stationsByIncident(ctx context.Context, rows []mode
 	return out
 }
 
-func (s *DispatchLogService) homeStationByResource(ctx context.Context, rows []models.DispatchLog) map[uuid.UUID]*uuid.UUID {
-	out := map[uuid.UUID]*uuid.UUID{}
+type loggedUnit struct {
+	home *uuid.UUID
+	name string
+}
+
+func (s *DispatchLogService) unitsByResource(ctx context.Context, rows []models.DispatchLog) map[uuid.UUID]loggedUnit {
+	out := map[uuid.UUID]loggedUnit{}
 	if s == nil || s.resources == nil {
 		return out
 	}
@@ -123,11 +130,15 @@ func (s *DispatchLogService) homeStationByResource(ctx context.Context, rows []m
 			continue
 		}
 		resource, err := s.resources.FindByID(ctx, resourceID)
-		if err != nil || resource.ServicePointID == nil || *resource.ServicePointID == uuid.Nil {
-			out[resourceID] = nil
+		if err != nil {
+			out[resourceID] = loggedUnit{}
 			continue
 		}
-		out[resourceID] = resource.ServicePointID
+		unit := loggedUnit{name: resource.Name}
+		if resource.ServicePointID != nil && *resource.ServicePointID != uuid.Nil {
+			unit.home = resource.ServicePointID
+		}
+		out[resourceID] = unit
 	}
 	return out
 }
