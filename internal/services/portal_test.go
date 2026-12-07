@@ -97,6 +97,19 @@ func TestDeviceRegisterValidatesAndSendsToCaguar(t *testing.T) {
 	}
 }
 
+func TestDeviceRegisterRejectsUniqueIDUsedByAnotherUnit(t *testing.T) {
+	dept := uuid.New()
+	svc := NewDevicePortal(&fakeCreator{id: uuid.New()}, fakeLinker{}, &recordingOwners{owners: 1}, &fakePortal{})
+	_, err := svc.Register(context.Background(), DeviceRegistration{
+		Name: "Truck", UniqueID: "UNIT-1", DepartmentID: dept,
+		TrackerType: "Vehicle", PlateNumber: "ABC-1234", ChassisNumber: "CHS-0001",
+	})
+	var se *Error
+	if !errors.As(err, &se) || se.Kind != KindConflict || se.Message != uniqueIDAlreadyOnUnit {
+		t.Fatalf("duplicate unique id %#v", err)
+	}
+}
+
 func TestDeviceUpdateUsesLinkedUniqueID(t *testing.T) {
 	dept := uuid.New()
 	thingID := uuid.New()

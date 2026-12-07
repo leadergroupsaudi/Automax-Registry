@@ -39,8 +39,29 @@ func TestDispatchMasterFields(t *testing.T) {
 		t.Fatalf("colors %#v", colors)
 	}
 	dupCode := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(`{"name":"Other","code":"TRK","department_id":"%s"}`, dept)), http.StatusConflict)
-	if dupCode["error"] != "a resource type with this code already exists" {
+	if dupCode["error"] != "a unit type with this code already exists in the department" {
 		t.Fatalf("dup code %#v", dupCode)
+	}
+	dupNameCase := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(`{"name":"truck","code":"OTHER","department_id":"%s"}`, dept)), http.StatusConflict)
+	if dupNameCase["error"] != "a unit type with this name already exists in the department" {
+		t.Fatalf("dup name case %#v", dupNameCase)
+	}
+	dupCodeCase := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(`{"name":"Ladder","code":"trk","department_id":"%s"}`, dept)), http.StatusConflict)
+	if dupCodeCase["error"] != "a unit type with this code already exists in the department" {
+		t.Fatalf("dup code case %#v", dupCodeCase)
+	}
+	both := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(`{"name":"TRUCK","code":"trk","department_id":"%s"}`, dept)), http.StatusConflict)
+	if both["error"] != "a unit type with this name already exists in the department" {
+		t.Fatalf("name before code %#v", both)
+	}
+	blank := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(`{"name":"No Code","code":"","department_id":"%s"}`, dept)), http.StatusCreated)
+	blankAgain := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(`{"name":"No Code 2","code":"","department_id":"%s"}`, dept)), http.StatusCreated)
+	if dataObject(t, blank)["code"] != "" || dataObject(t, blankAgain)["code"] != "" {
+		t.Fatalf("blank codes %#v %#v", blank, blankAgain)
+	}
+	sameRow := requireStatus(t, do(t, app, http.MethodPut, "/dispatch/resource-types/"+typeID, fmt.Sprintf(`{"name":"Truck","code":"TRK","department_id":"%s"}`, dept)), http.StatusOK)
+	if dataObject(t, sameRow)["name"] != "Truck" {
+		t.Fatalf("same row %#v", sameRow)
 	}
 
 	station := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/service-points", fmt.Sprintf(`{

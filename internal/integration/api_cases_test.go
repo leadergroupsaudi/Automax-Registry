@@ -62,11 +62,14 @@ func TestDuplicateNamesAreRejected(t *testing.T) {
 		`{"name":"Fire Truck","department_id":"%s"}`, dept)), http.StatusCreated)
 	typeDup := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(
 		`{"name":"  Fire Truck  ","department_id":"%s"}`, dept)), http.StatusConflict)
-	if typeDup["error"] != "a resource type with this name already exists" {
+	if typeDup["error"] != "a unit type with this name already exists in the department" {
 		t.Fatalf("duplicate type %#v", typeDup)
 	}
-	requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(
-		`{"name":"fire truck","department_id":"%s"}`, dept)), http.StatusCreated)
+	typeCase := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(
+		`{"name":"fire truck","department_id":"%s"}`, dept)), http.StatusConflict)
+	if typeCase["error"] != "a unit type with this name already exists in the department" {
+		t.Fatalf("case-different type %#v", typeCase)
+	}
 
 	pointBody := fmt.Sprintf(`{"name":"Station 1","department_id":"%s","radio_id":"R1","location":{"lat":0,"lng":0}}`, dept)
 	requireStatus(t, do(t, app, http.MethodPost, "/dispatch/service-points", pointBody), http.StatusCreated)

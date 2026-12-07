@@ -60,6 +60,14 @@ func writeServiceErr(c *fiber.Ctx, err error) error {
 			return serviceError(c, fiber.StatusNotFound, se.Message)
 		case services.KindConflict:
 			log.Printf("registry: %s %s rejected status=409 reason=%s", c.Method(), c.Path(), se.Message)
+			if len(se.Fields) > 0 {
+				return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+					"success": false,
+					"error":   se.Message,
+					"message": se.Message,
+					"errors":  fieldErrors(se.Fields),
+				})
+			}
 			return serviceError(c, fiber.StatusConflict, se.Message)
 		case services.KindUnavailable:
 			log.Printf("registry: %s %s rejected status=503 reason=%s", c.Method(), c.Path(), se.Message)

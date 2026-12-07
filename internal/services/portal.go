@@ -100,6 +100,8 @@ type DeviceResult struct {
 	ChassisNumber string    `json:"chassis_number"`
 }
 
+const uniqueIDAlreadyOnUnit = "unique id already exists on another unit"
+
 func (s *DevicePortal) Register(ctx context.Context, req DeviceRegistration) (*DeviceResult, error) {
 	if s == nil || s.portal == nil {
 		return nil, Unavailable("caguar is not configured")
@@ -113,7 +115,7 @@ func (s *DevicePortal) Register(ctx context.Context, req DeviceRegistration) (*D
 		return nil, err
 	}
 	if owners > 0 {
-		return nil, Conflict("external id is already linked to another thing")
+		return nil, Conflict(uniqueIDAlreadyOnUnit)
 	}
 
 	device := caguarDevice(name, uniqueID, status, category, tracker, plate, chassis, disabled, req)
@@ -181,7 +183,7 @@ func (s *DevicePortal) Update(ctx context.Context, thingID uuid.UUID, req Device
 			return nil, err
 		}
 		if owners > 0 {
-			return nil, Conflict("external id is already linked to another thing")
+			return nil, Conflict(uniqueIDAlreadyOnUnit)
 		}
 	}
 	device := caguarDevice(name, uniqueID, status, category, tracker, plate, chassis, disabled, req)
@@ -245,7 +247,7 @@ func (s *DevicePortal) Attach(ctx context.Context, thingID uuid.UUID, req Device
 		return nil, err
 	}
 	if owners > 0 {
-		return nil, Conflict("external id is already linked to another thing")
+		return nil, Conflict(uniqueIDAlreadyOnUnit)
 	}
 	device := caguarDevice(name, uniqueID, status, category, tracker, plate, chassis, disabled, req)
 	if err := s.portal.RegisterDevice(ctx, device); err != nil {

@@ -116,13 +116,34 @@ func TestSchemaHasRegistryAndDispatchTables(t *testing.T) {
 		"uq_things_department_name":           "department_id,name",
 		"uq_groups_department_name":           "department_id,name",
 		"uq_channels_name":                    "name",
-		"uq_resource_type_department_name":    "department_id,name",
 		"uq_service_point_department_name":    "department_id,name",
 		"uq_shift_department_name":            "department_id,name",
 	} {
 		if found[name] != cols {
 			t.Fatalf("unique %s = %q, want %q (all %#v)", name, found[name], cols, found)
 		}
+	}
+
+	var indexes []struct {
+		Name string `gorm:"column:indexname"`
+		Def  string `gorm:"column:indexdef"`
+	}
+	if err := db.Raw(`
+		SELECT indexname, indexdef FROM pg_indexes
+		WHERE schemaname = 'public' AND tablename = 'resource_type'
+		  AND indexname IN ('uq_resource_type_department_name', 'uq_resource_type_department_code')
+		ORDER BY indexname`).Scan(&indexes).Error; err != nil {
+		t.Fatal(err)
+	}
+	defs := map[string]string{}
+	for _, idx := range indexes {
+		defs[idx.Name] = idx.Def
+	}
+	codeDef := defs["uq_resource_type_department_code"]
+	nameDef := defs["uq_resource_type_department_name"]
+	if !strings.Contains(codeDef, "lower(") || !strings.Contains(codeDef, "code") || !strings.Contains(codeDef, "<>") ||
+		!strings.Contains(nameDef, "lower(") || !strings.Contains(nameDef, "name") {
+		t.Fatalf("resource type uniqueness %#v", indexes)
 	}
 }
 

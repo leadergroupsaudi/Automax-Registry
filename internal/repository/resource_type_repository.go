@@ -16,6 +16,8 @@ type ResourceTypeRepository interface {
 	List(ctx context.Context, filter models.ResourceTypeListFilter) ([]models.ResourceType, int64, error)
 	Exists(ctx context.Context, id uuid.UUID) (bool, error)
 	ResourceCount(ctx context.Context, id uuid.UUID) (int64, error)
+	NameTaken(ctx context.Context, departmentID uuid.UUID, name string, exceptID uuid.UUID) (bool, error)
+	CodeTaken(ctx context.Context, departmentID uuid.UUID, code string, exceptID uuid.UUID) (bool, error)
 }
 
 type resourceTypeRepository struct{ db *gorm.DB }
@@ -97,6 +99,28 @@ func (r *resourceTypeRepository) Exists(ctx context.Context, id uuid.UUID) (bool
 	var n int64
 	err := r.db.WithContext(ctx).Model(&models.ResourceType{}).Where("id = ?", id).Count(&n).Error
 	return n > 0, err
+}
+
+func (r *resourceTypeRepository) NameTaken(ctx context.Context, departmentID uuid.UUID, name string, exceptID uuid.UUID) (bool, error) {
+	return r.taken(ctx, "lower(name) = lower(?)", name, departmentID, exceptID)
+}
+
+func (r *resourceTypeRepository) CodeTaken(ctx context.Context, departmentID uuid.UUID, code string, exceptID uuid.UUID) (bool, error) {
+	return r.taken(ctx, "code <> '' AND lower(code) = lower(?)", code, departmentID, exceptID)
+}
+
+func (r *resourceTypeRepository) taken(ctx context.Context, match, value string, departmentID, exceptID uuid.UUID) (bool, error) {
+	q := r.db.WithContext(ctx).Model(&models.ResourceType{}).
+		Where("department_id = ?", departmentID).
+		Where(match, value)
+	if exceptID != uuid.Nil {
+		q = q.Where("id <> ?", exceptID)
+	}
+	var n int64
+	if err := q.Count(&n).Error; err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 func (r *resourceTypeRepository) ResourceCount(ctx context.Context, id uuid.UUID) (int64, error) {

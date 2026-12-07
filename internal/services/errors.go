@@ -30,6 +30,10 @@ func Conflict(message string) *Error {
 	return &Error{Kind: KindConflict, Message: message}
 }
 
+func ConflictOn(field, message string) *Error {
+	return &Error{Kind: KindConflict, Message: message, Fields: map[string]string{field: message}}
+}
+
 func Unavailable(message string) *Error {
 	return &Error{Kind: KindUnavailable, Message: message}
 }

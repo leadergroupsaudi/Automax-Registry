@@ -30,6 +30,9 @@ func (s *ResourceTypeService) Create(ctx context.Context, req models.ResourceTyp
 	if err != nil {
 		return nil, err
 	}
+	if err := s.rejectDuplicate(ctx, row); err != nil {
+		return nil, err
+	}
 	if err := s.repo.Create(ctx, row); err != nil {
 		return nil, resourceTypeWriteErr(err)
 	}
@@ -49,6 +52,9 @@ func (s *ResourceTypeService) Update(ctx context.Context, id uuid.UUID, req mode
 	}
 	next, err := mergeResourceType(row, req)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.rejectDuplicate(ctx, next); err != nil {
 		return nil, err
 	}
 	if err := s.repo.Update(ctx, next); err != nil {
@@ -107,13 +113,41 @@ func (s *ResourceTypeService) List(ctx context.Context, filter models.ResourceTy
 	return out, total, nil
 }
 
+const (
+	unitTypeNameTaken = "a unit type with this name already exists in the department"
+	unitTypeCodeTaken = "a unit type with this code already exists in the department"
+)
+
+// rejectDuplicate checks the name first, then the code. Comparison ignores letter
+// case inside one department. A blank code is allowed on more than one type.
+func (s *ResourceTypeService) rejectDuplicate(ctx context.Context, row *models.ResourceType) error {
+	taken, err := s.repo.NameTaken(ctx, row.DepartmentID, row.Name, row.ID)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return ConflictOn("name", unitTypeNameTaken)
+	}
+	if row.Code == "" {
+		return nil
+	}
+	taken, err = s.repo.CodeTaken(ctx, row.DepartmentID, row.Code, row.ID)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return ConflictOn("code", unitTypeCodeTaken)
+	}
+	return nil
+}
+
 func resourceTypeWriteErr(err error) error {
 	switch repository.UniqueConstraint(err) {
 	case "":
 		return err
 	case "uq_resource_type_department_code":
-		return Conflict("a resource type with this code already exists")
+		return ConflictOn("code", unitTypeCodeTaken)
 	default:
-		return Conflict("a resource type with this name already exists")
+		return ConflictOn("name", unitTypeNameTaken)
 	}
 }

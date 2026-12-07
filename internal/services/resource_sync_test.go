@@ -424,6 +424,12 @@ func (m *memTypes) Exists(_ context.Context, id uuid.UUID) (bool, error) { retur
 func (m *memTypes) ResourceCount(context.Context, uuid.UUID) (int64, error) {
 	return 0, nil
 }
+func (m *memTypes) NameTaken(context.Context, uuid.UUID, string, uuid.UUID) (bool, error) {
+	return false, nil
+}
+func (m *memTypes) CodeTaken(context.Context, uuid.UUID, string, uuid.UUID) (bool, error) {
+	return false, nil
+}
 
 type memOutbox struct {
 	jobs []models.CaguarSyncJob
