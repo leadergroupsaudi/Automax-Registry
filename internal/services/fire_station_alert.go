@@ -3,16 +3,23 @@ package services
 import (
 	"context"
 	"log"
+	"sort"
 
 	"github.com/automax/registry/internal/models"
 	"github.com/automax/registry/internal/repository"
 	"github.com/google/uuid"
 )
 
+type stationUnitLister interface {
+	List(ctx context.Context, filter models.ResourceListFilter) ([]models.Resource, int64, error)
+}
+
 type FireStationAlertService struct {
-	points repository.ServicePointRepository
-	alerts repository.FireStationAlertRepository
-	logs   *DispatchLogService
+	points      repository.ServicePointRepository
+	alerts      repository.FireStationAlertRepository
+	logs        *DispatchLogService
+	resources   stationUnitLister
+	assignments *DispatchAssignmentService
 }
 
 func NewFireStationAlertService(points repository.ServicePointRepository, alerts repository.FireStationAlertRepository) *FireStationAlertService {
@@ -24,6 +31,20 @@ func (s *FireStationAlertService) UseDispatchLog(logs *DispatchLogService) {
 		return
 	}
 	s.logs = logs
+}
+
+func (s *FireStationAlertService) UseAssignments(assignments *DispatchAssignmentService) {
+	if s == nil {
+		return
+	}
+	s.assignments = assignments
+}
+
+func (s *FireStationAlertService) UseResources(resources stationUnitLister) {
+	if s == nil {
+		return
+	}
+	s.resources = resources
 }
 
 func (s *FireStationAlertService) Alert(ctx context.Context, incidentID uuid.UUID, req models.FireStationAlertRequest) (*models.FireStationAlertResult, error) {
@@ -61,7 +82,7 @@ func (s *FireStationAlertService) List(ctx context.Context, incidentID uuid.UUID
 	for _, row := range rows {
 		out = append(out, row.Response())
 	}
-	return out, nil
+	return s.withUnits(ctx, out)
 }
 
 func (s *FireStationAlertService) record(ctx context.Context, incidentID uuid.UUID, req models.FireStationAlertRequest) (*models.FireStationAlertResult, error) {
@@ -84,28 +105,23 @@ func (s *FireStationAlertService) record(ctx context.Context, incidentID uuid.UU
 		ids = append(ids, station.ID)
 	}
 	if incidentID != uuid.Nil {
-		existing, err := s.alerts.ListSelected(ctx, incident, ids)
+		assigned, err := s.assignedStations(ctx, incidentID)
 		if err != nil {
 			return nil, err
 		}
-		already := map[uuid.UUID]struct{}{}
-		for _, row := range existing {
-			already[row.ServicePointID] = struct{}{}
-		}
-		fresh := make([]models.FireStationAlert, 0, len(rows))
-		freshIDs := make([]uuid.UUID, 0, len(ids))
-		for i, row := range rows {
-			if _, ok := already[row.ServicePointID]; ok {
-				continue
+		if len(assigned) > 0 {
+			different := false
+			for _, id := range ids {
+				if _, ok := assigned[id]; !ok {
+					different = true
+					break
+				}
 			}
-			fresh = append(fresh, row)
-			freshIDs = append(freshIDs, ids[i])
-		}
-		if len(fresh) == 0 {
+			if different {
+				return nil, Conflict("incident is already assigned to another fire station")
+			}
 			return nil, Conflict("incident is already assigned to this fire station")
 		}
-		rows = fresh
-		ids = freshIDs
 	}
 	if err := s.alerts.Save(ctx, rows); err != nil {
 		log.Printf("registry: fire station alert failed incident_id=%s err=%v", incidentID, err)
@@ -115,7 +131,10 @@ func (s *FireStationAlertService) record(ctx context.Context, incidentID uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	alerted := responsesFor(stored, stations)
+	alerted, err := s.withUnits(ctx, responsesFor(stored, stations))
+	if err != nil {
+		return nil, err
+	}
 	if err := s.recordLogs(ctx, incidentID, alerted); err != nil {
 		log.Printf("registry: fire station assignment log failed incident_id=%s err=%v", incidentID, err)
 		return nil, err
@@ -124,12 +143,46 @@ func (s *FireStationAlertService) record(ctx context.Context, incidentID uuid.UU
 	return &models.FireStationAlertResult{IncidentID: incident, Alerted: alerted}, nil
 }
 
+// assignedStations is every fire station this incident is already assigned to.
+// An alert row counts, and so does an incident_assigned log left from an earlier assignment.
+func (s *FireStationAlertService) assignedStations(ctx context.Context, incidentID uuid.UUID) (map[uuid.UUID]struct{}, error) {
+	assigned := map[uuid.UUID]struct{}{}
+	rows, err := s.alerts.ListByIncident(ctx, incidentID)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		assigned[row.ServicePointID] = struct{}{}
+	}
+	if s.logs == nil {
+		return assigned, nil
+	}
+	incident := incidentID
+	logged, err := s.logs.List(ctx, models.DispatchLogFilter{IncidentID: &incident})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range logged {
+		if row.Action == models.DispatchLogIncidentAssigned && row.FireStationID != nil && *row.FireStationID != uuid.Nil {
+			assigned[*row.FireStationID] = struct{}{}
+		}
+	}
+	return assigned, nil
+}
+
 func (s *FireStationAlertService) recordLogs(ctx context.Context, incidentID uuid.UUID, alerted []models.FireStationAlertResponse) error {
 	if s == nil || s.logs == nil || incidentID == uuid.Nil {
 		return nil
 	}
 	for _, station := range alerted {
 		if err := s.logs.RecordIncidentStation(ctx, incidentID, station.ServicePointID, station.Name); err != nil {
+			return err
+		}
+		if s.assignments == nil {
+			continue
+		}
+		if err := s.assignments.OfferStationUnits(ctx, incidentID, station.ServicePointID); err != nil {
+			log.Printf("registry: station unit offer failed incident_id=%s station_id=%s err=%v", incidentID, station.ServicePointID, err)
 			return err
 		}
 	}
@@ -185,6 +238,45 @@ func (s *FireStationAlertService) stations(ctx context.Context, req models.FireS
 		return nil, Invalid("validation failed", fields)
 	}
 	return stations, nil
+}
+
+func (s *FireStationAlertService) withUnits(ctx context.Context, rows []models.FireStationAlertResponse) ([]models.FireStationAlertResponse, error) {
+	if rows == nil {
+		rows = []models.FireStationAlertResponse{}
+	}
+	for i := range rows {
+		if rows[i].Units == nil {
+			rows[i].Units = []models.FireStationUnit{}
+		}
+	}
+	if s == nil || s.resources == nil {
+		return rows, nil
+	}
+	for i := range rows {
+		stationID := rows[i].ServicePointID
+		units, _, err := s.resources.List(ctx, models.ResourceListFilter{ServicePointID: &stationID})
+		if err != nil {
+			return nil, err
+		}
+		details := make([]models.FireStationUnit, 0, len(units))
+		for _, unit := range units {
+			details = append(details, models.FireStationUnit{
+				ID:       unit.ID,
+				Name:     unit.Name,
+				UnitCode: unit.UnitCode,
+				UniqueID: unit.UniqueID,
+				Status:   unit.Status,
+			})
+		}
+		sort.Slice(details, func(a, b int) bool {
+			if details[a].Name == details[b].Name {
+				return details[a].ID.String() < details[b].ID.String()
+			}
+			return details[a].Name < details[b].Name
+		})
+		rows[i].Units = details
+	}
+	return rows, nil
 }
 
 func responsesFor(stored []models.FireStationAlert, requested []models.ServicePoint) []models.FireStationAlertResponse {

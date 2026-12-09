@@ -1,0 +1,615 @@
+{
+  "info": {
+    "name": "Automax Dispatch master",
+    "description": "Unit types, units, fire stations, shifts, and driver assignments.\n\nRun folder 01 against Automax-Registry first. Collection Runner from top to bottom. Created ids are saved into collection variables.\n\nShare postman/Automax-Dispatch-Frontend.postman_collection.json with the frontend team. That file has unit type, unit, and fire station create, get by id, update, list, and delete through Automax-Backend. Folder 02 below is only a short proxy sample for backend testing.\n\nFolder 03 deletes the rows created by folder 01. Run it only when you want a clean department.\n\nEmpty resource_ids detaches every unit from that station. Omit the field to leave assignments unchanged. A unit can be created with name and no thing_id; the registry creates the thing. Days of a shift must be MON,TUE,WED,THU,FRI,SAT,SUN and the stored list must be 20 characters or fewer, so MON,TUE,WED,THU,FRI is the longest weekday set that fits.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "registryBase", "value": "http://localhost:8082" },
+    { "key": "backendBase", "value": "http://localhost:8080/api/v1" },
+    { "key": "token", "value": "" },
+    { "key": "email", "value": "" },
+    { "key": "password", "value": "" },
+    { "key": "departmentId", "value": "11111111-1111-4111-8111-111111111111" },
+    { "key": "resourceTypeId", "value": "" },
+    { "key": "servicePointId", "value": "" },
+    { "key": "resourceId", "value": "" },
+    { "key": "thingId", "value": "" },
+    { "key": "shiftId", "value": "" },
+    { "key": "assignmentId", "value": "" },
+    { "key": "userId", "value": "22222222-2222-4222-8222-222222222222" },
+    { "key": "partnerUserId", "value": "33333333-3333-4333-8333-333333333333" },
+    { "key": "lat", "value": "29.106" },
+    { "key": "lng", "value": "48.120" }
+  ],
+  "item": [
+    {
+      "name": "01 Registry",
+      "description": "No login. Registry listens on port 8082. Send these in order.",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/health",
+            "description": "Confirms the registry process is up."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('registry is up', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Create unit type",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/resource-types",
+            "description": "Department and name are required. Code is unique inside the department when it is not empty. Omitted colors are filled with the defaults. Hex colors only, #RGB or #RRGGBB.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Truck\",\n  \"code\": \"TRK\",\n  \"alt_name\": \"شاحنة\",\n  \"department_id\": \"{{departmentId}}\",\n  \"acceptance_timeout_seconds\": 120,\n  \"min_speed\": 0,\n  \"max_speed\": 120,\n  \"min_weight\": 0,\n  \"max_weight\": 5000,\n  \"active_till_date\": \"2026-12-31\",\n  \"is_active\": true,\n  \"icon\": \"icons/truck.svg\",\n  \"colors\": {\n    \"available\": \"#22A45D\",\n    \"busy\": \"#E23B3B\",\n    \"moving_vehicle\": \"#E0A100\",\n    \"offline\": \"#6B7280\",\n    \"ignition_on\": \"#7C3AED\",\n    \"ignition_off\": \"#2563EB\",\n    \"over_speed\": \"#D946EF\",\n    \"stop_over_20_min\": \"#4C1D95\"\n  }\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 unit type', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.expect(body.success).to.eql(true);",
+            "  pm.expect(body.data.code).to.eql('TRK');",
+            "  pm.expect(body.data.colors.available).to.eql('#22A45D');",
+            "});",
+            "pm.collectionVariables.set('resourceTypeId', body.data.id);"
+          ]}}]
+        },
+        {
+          "name": "Get unit type",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resource-types/{{resourceTypeId}}",
+            "description": "Reads the type created above."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 unit type', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().data.id).to.eql(pm.collectionVariables.get('resourceTypeId'));",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "List unit types, paged search",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resource-types?department_id={{departmentId}}&search=tru&is_active=true&page=1&limit=10",
+            "description": "page turns on the paged envelope: page, limit, total_items, total_pages. Without page the response is the full array. search matches name, code, and alternate name."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('paged list', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(body.page).to.eql(1);",
+            "  pm.expect(body.total_items).to.be.at.least(1);",
+            "  pm.expect(body.data).to.be.an('array');",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Update unit type",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/resource-types/{{resourceTypeId}}",
+            "description": "Send the fields you want to keep. Omitted optional fields stay as they are. Department and name are still required.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Truck\",\n  \"code\": \"TRK\",\n  \"alt_name\": \"شاحنة ثقيلة\",\n  \"department_id\": \"{{departmentId}}\",\n  \"max_speed\": 130,\n  \"is_active\": true,\n  \"active_till_date\": \"2026-12-31\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('200 updated type', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(body.data.max_speed).to.eql(130);",
+            "  pm.expect(body.data.alt_name).to.eql('شاحنة ثقيلة');",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Duplicate code is rejected",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/resource-types",
+            "description": "Same code in the same department returns 409. A duplicate name is a different message.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Other\",\n  \"code\": \"TRK\",\n  \"department_id\": \"{{departmentId}}\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('409 duplicate code', function () {",
+            "  pm.response.to.have.status(409);",
+            "  pm.expect(pm.response.json().error).to.include('code');",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Bad color is rejected",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/resource-types",
+            "description": "Color values must be hex. This request must fail and must not create a row.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Bad color\",\n  \"department_id\": \"{{departmentId}}\",\n  \"colors\": { \"available\": \"#22A45D\", \"busy\": \"red\" }\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('400 bad color', function () {",
+            "  pm.response.to.have.status(400);",
+            "  pm.expect(body.errors['colors.busy']).to.be.a('string');",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Create fire station",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/service-points",
+            "description": "Name, department, and location are required. Latitude must be between -90 and 90.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Manga\",\n  \"alt_name\": \"مانجا\",\n  \"department_id\": \"{{departmentId}}\",\n  \"radio_id\": \"FS-1\",\n  \"location_name\": \"Manga\",\n  \"location\": { \"lat\": 29.106, \"lng\": 48.120 },\n  \"is_active\": true,\n  \"icon\": \"icons/station.svg\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 station', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.expect(body.data.radio_id).to.eql('FS-1');",
+            "  pm.expect(body.data.location.lat).to.eql(29.106);",
+            "});",
+            "pm.collectionVariables.set('servicePointId', body.data.id);"
+          ]}}]
+        },
+        {
+          "name": "Get fire station",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/service-points/{{servicePointId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 station', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Create unit by name",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/resources",
+            "description": "Leave thing_id out. The registry creates a trackable thing in the unit type's department, then the unit. If the unit insert fails, that thing is removed. Sending thing_id uses an existing thing instead. Duplicate classification tags are dropped.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Engine 9\",\n  \"resource_type_id\": \"{{resourceTypeId}}\",\n  \"service_point_id\": \"{{servicePointId}}\",\n  \"plate_number\": \"12233\",\n  \"alternate_name\": \"محرك\",\n  \"radio_id\": \"234\",\n  \"call_code\": \"C1\",\n  \"location_name\": \"Manga\",\n  \"status\": \"available\",\n  \"classification\": [\"إنقاذ\", \"إنقاذ\"],\n  \"description\": \"wd\",\n  \"is_active\": true\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 unit', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.expect(body.data.name).to.eql('Engine 9');",
+            "  pm.expect(body.data.plate_number).to.eql('12233');",
+            "  pm.expect(body.data.classification).to.eql(['إنقاذ']);",
+            "  pm.expect(body.data.thing_id).to.be.a('string');",
+            "});",
+            "pm.collectionVariables.set('resourceId', body.data.id);",
+            "pm.collectionVariables.set('thingId', body.data.thing_id);"
+          ]}}]
+        },
+        {
+          "name": "Get unit",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resources/{{resourceId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 unit', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().data.call_code).to.eql('C1');",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Assign the unit to the station",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/service-points/{{servicePointId}}",
+            "description": "resource_ids replaces the station roster. Units in the list move here. Units that were on this station and are missing from the list are detached. An empty array detaches everyone. Leave the field out to keep the current roster. Unknown ids return 400.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Manga\",\n  \"alt_name\": \"مانجا\",\n  \"department_id\": \"{{departmentId}}\",\n  \"radio_id\": \"FS-1\",\n  \"location_name\": \"Manga\",\n  \"location\": { \"lat\": 29.106, \"lng\": 48.120 },\n  \"is_active\": true,\n  \"resource_ids\": [\"{{resourceId}}\"]\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('station roster updated', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(body.data.resource_ids).to.include(pm.collectionVariables.get('resourceId'));",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "List units, paged search",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resources?status=available&resource_type_id={{resourceTypeId}}&service_point_id={{servicePointId}}&search=12233&is_active=true&page=1&limit=10",
+            "description": "search matches name, plate, alternate name, and radio id. status is available, offered, dispatched, or maintenance."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('paged units', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(body.total_items).to.be.at.least(1);",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "List fire stations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/service-points?department_id={{departmentId}}&search=man&is_active=true&page=1&limit=10"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('paged stations', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().data.length).to.be.at.least(1);",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Create shift",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/shifts",
+            "description": "start_time and end_time are HH:MM. They cannot be equal. days_of_week is a comma list. The stored text cannot pass 20 characters.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Morning\",\n  \"department_id\": \"{{departmentId}}\",\n  \"start_time\": \"09:00\",\n  \"end_time\": \"17:00\",\n  \"days_of_week\": \"MON,TUE,WED,THU,FRI\",\n  \"is_active\": true\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 shift', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.expect(body.data.days_of_week).to.eql('MON,TUE,WED,THU,FRI');",
+            "});",
+            "pm.collectionVariables.set('shiftId', body.data.id);"
+          ]}}]
+        },
+        {
+          "name": "List shifts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/shifts",
+            "description": "Returns every shift. This list is not paged and is not filtered by department."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 shifts', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().data).to.be.an('array');",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Create driver assignment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/resource-shift-assignments",
+            "description": "Needs resource_id, user_id, and either shift_id or both start_at and end_at. partner_user_id is optional and is not a foreign key. A second assignment that overlaps this one on the same unit returns 409.",
+            "body": { "mode": "raw", "raw": "{\n  \"resource_id\": \"{{resourceId}}\",\n  \"user_id\": \"{{userId}}\",\n  \"partner_user_id\": \"{{partnerUserId}}\",\n  \"shift_id\": \"{{shiftId}}\",\n  \"status\": \"scheduled\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 assignment', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.expect(body.data.partner_user_id).to.eql(pm.collectionVariables.get('partnerUserId'));",
+            "});",
+            "pm.collectionVariables.set('assignmentId', body.data.id);"
+          ]}}]
+        },
+        {
+          "name": "Get driver assignment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resource-shift-assignments/{{assignmentId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 assignment', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Update driver assignment",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{registryBase}}/dispatch/resource-shift-assignments/{{assignmentId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"resource_id\": \"{{resourceId}}\",\n  \"user_id\": \"{{userId}}\",\n  \"partner_user_id\": \"{{partnerUserId}}\",\n  \"shift_id\": \"{{shiftId}}\",\n  \"status\": \"active\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 assignment updated', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().data.status).to.eql('active');",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "List driver assignments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resource-shift-assignments",
+            "description": "Returns every assignment. This list is not paged."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 assignments', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Nearest fire stations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/service-points/nearest?lat={{lat}}&lng={{lng}}&limit=5&resource_type_id={{resourceTypeId}}",
+            "description": "Only active stations. Inactive stations are left out. Does not filter by department. resource_type_id is optional."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('nearest stations', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(body.success).to.eql(true);",
+            "  const ids = body.data.map(function (row) { return row.id; });",
+            "  pm.expect(ids).to.include(pm.collectionVariables.get('servicePointId'));",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Nearest units",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resources/nearest?lat={{lat}}&lng={{lng}}&department_id={{departmentId}}&resource_type_id={{resourceTypeId}}&limit=5",
+            "description": "department_id is required. A unit appears only when it is available, on duty, and has a position in range. A unit created by this collection has no live position, so data is often an empty array. That is a 200, not a failure. latitude and longitude are accepted in place of lat and lng."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('nearest units responds', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().data).to.be.an('array');",
+            "});"
+          ]}}]
+        }
+      ]
+    },
+    {
+      "name": "02 Backend proxy",
+      "description": "Same dispatch routes, reached through Automax-Backend at /api/v1/dispatch. The browser product uses this path. Registry stays internal. Login once, then run the writes. These create a second set of rows and overwrite the saved ids.",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{backendBase}}/auth/login",
+            "description": "Set the email and password collection variables first. The access token is stored in token.",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('login', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(body.data.token).to.be.a('string');",
+            "});",
+            "pm.collectionVariables.set('token', body.data.token);"
+          ]}}]
+        },
+        {
+          "name": "No token is rejected",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{backendBase}}/dispatch/resource-types",
+            "description": "The proxy requires a bearer token. Do not add an Authorization header to this request."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 without token', function () { pm.response.to.have.status(401); });"
+          ]}}]
+        },
+        {
+          "name": "Create unit type through backend",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{backendBase}}/dispatch/resource-types",
+            "description": "Backend checks the token, the dispatch license, and dispatch:create, then forwards the body to the registry. Authorization is not forwarded.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Engine\",\n  \"code\": \"ENG\",\n  \"department_id\": \"{{departmentId}}\",\n  \"is_active\": true\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 via backend', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.expect(body.data.code).to.eql('ENG');",
+            "});",
+            "pm.collectionVariables.set('resourceTypeId', body.data.id);"
+          ]}}]
+        },
+        {
+          "name": "List unit types through backend",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{backendBase}}/dispatch/resource-types?department_id={{departmentId}}&page=1&limit=10",
+            "description": "Needs dispatch:view. A missing dispatch license returns 403 with feature_not_licensed."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 via backend', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Create fire station through backend",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{backendBase}}/dispatch/service-points",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Bay 2\",\n  \"department_id\": \"{{departmentId}}\",\n  \"location\": { \"lat\": 29.110, \"lng\": 48.130 },\n  \"is_active\": true\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 station via backend', function () { pm.response.to.have.status(201); });",
+            "pm.collectionVariables.set('servicePointId', body.data.id);"
+          ]}}]
+        },
+        {
+          "name": "Create unit through backend",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{backendBase}}/dispatch/resources",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Engine 10\",\n  \"resource_type_id\": \"{{resourceTypeId}}\",\n  \"service_point_id\": \"{{servicePointId}}\",\n  \"plate_number\": \"44556\",\n  \"status\": \"available\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 unit via backend', function () { pm.response.to.have.status(201); });",
+            "pm.collectionVariables.set('resourceId', body.data.id);",
+            "pm.collectionVariables.set('thingId', body.data.thing_id);"
+          ]}}]
+        },
+        {
+          "name": "Update unit through backend",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{backendBase}}/dispatch/resources/{{resourceId}}",
+            "description": "Needs dispatch:update.",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Engine 10\",\n  \"thing_id\": \"{{thingId}}\",\n  \"resource_type_id\": \"{{resourceTypeId}}\",\n  \"service_point_id\": \"{{servicePointId}}\",\n  \"status\": \"maintenance\",\n  \"plate_number\": \"44556\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 unit via backend', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().data.status).to.eql('maintenance');",
+            "});"
+          ]}}]
+        },
+        {
+          "name": "Create shift through backend",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{backendBase}}/dispatch/shifts",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Night\",\n  \"department_id\": \"{{departmentId}}\",\n  \"start_time\": \"18:00\",\n  \"end_time\": \"23:00\",\n  \"days_of_week\": \"MON,TUE\",\n  \"is_active\": true\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 shift via backend', function () { pm.response.to.have.status(201); });",
+            "pm.collectionVariables.set('shiftId', body.data.id);"
+          ]}}]
+        },
+        {
+          "name": "Create assignment through backend",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{backendBase}}/dispatch/resource-shift-assignments",
+            "body": { "mode": "raw", "raw": "{\n  \"resource_id\": \"{{resourceId}}\",\n  \"user_id\": \"{{userId}}\",\n  \"partner_user_id\": \"{{partnerUserId}}\",\n  \"shift_id\": \"{{shiftId}}\",\n  \"status\": \"scheduled\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 assignment via backend', function () { pm.response.to.have.status(201); });",
+            "pm.collectionVariables.set('assignmentId', body.data.id);"
+          ]}}]
+        },
+        {
+          "name": "Delete assignment through backend",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{backendBase}}/dispatch/resource-shift-assignments/{{assignmentId}}",
+            "description": "Needs dispatch:delete."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 delete via backend', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        }
+      ]
+    },
+    {
+      "name": "03 Cleanup registry rows",
+      "description": "Deletes the rows saved by folder 01, in an order that avoids delete conflicts. If you already ran folder 02, these ids belong to the backend rows instead.",
+      "item": [
+        {
+          "name": "Delete assignment",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resource-shift-assignments/{{assignmentId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('assignment deleted', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Delete unit",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resources/{{resourceId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('unit deleted', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Delete shift",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/shifts/{{shiftId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('shift deleted', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Delete fire station",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/service-points/{{servicePointId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('station deleted', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        },
+        {
+          "name": "Delete unit type",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{registryBase}}/dispatch/resource-types/{{resourceTypeId}}",
+            "description": "Returns 409 when a unit still uses this type. Delete those units first."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('type deleted', function () { pm.response.to.have.status(200); });"
+          ]}}]
+        }
+      ]
+    }
+  ]
+}

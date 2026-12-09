@@ -58,11 +58,17 @@ func TestFireStationAlertSelectedStations(t *testing.T) {
 	if len(h.alerts.rows) != 1 {
 		t.Fatalf("stored %d", len(h.alerts.rows))
 	}
-	added, err := h.svc.Alert(context.Background(), incident, models.FireStationAlertRequest{
+	_, err = h.svc.Alert(context.Background(), incident, models.FireStationAlertRequest{
 		DepartmentID: dept, ServicePointIDs: []uuid.UUID{first.ID},
 	})
-	if err != nil || len(added.Alerted) != 1 || added.Alerted[0].Name != "Gufran" || len(h.alerts.rows) != 2 {
-		t.Fatalf("added %#v stored %d err %v", added, len(h.alerts.rows), err)
+	if err == nil || err.Error() != "incident is already assigned to another fire station" {
+		t.Fatal(err)
+	}
+	if se, ok := err.(*Error); !ok || se.Kind != KindConflict {
+		t.Fatalf("kind %#v", err)
+	}
+	if len(h.alerts.rows) != 1 {
+		t.Fatalf("stored %d", len(h.alerts.rows))
 	}
 }
 
@@ -133,13 +139,68 @@ func TestFireStationAlertList(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := h.svc.List(context.Background(), incident)
-	if err != nil || len(rows) != 1 || rows[0].Name != "Gufran" {
+	if err != nil || len(rows) != 1 || rows[0].Name != "Gufran" || rows[0].Units == nil || len(rows[0].Units) != 0 {
 		t.Fatalf("rows %#v err %v", rows, err)
 	}
 	empty, err := h.svc.List(context.Background(), uuid.New())
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty %#v err %v", empty, err)
 	}
+}
+
+func TestFireStationAlertIncludesUnitsAtTheStation(t *testing.T) {
+	dept := uuid.New()
+	point := station("Ahmedabad Fire Station", dept, true)
+	other := station("Other Station", dept, true)
+	h := newAlertHarness(point, other)
+	home := point.ID
+	away := other.ID
+	engine := models.Resource{ID: uuid.New(), Name: "9733", UnitCode: "9733", UniqueID: "UNIT-9733", Status: "available", ServicePointID: &home}
+	medic := models.Resource{ID: uuid.New(), Name: "9725 - Unit 3", UnitCode: "9725", UniqueID: "UNIT-9725", Status: "dispatched", ServicePointID: &home}
+	elsewhere := models.Resource{ID: uuid.New(), Name: "Elsewhere", ServicePointID: &away}
+	h.svc.UseResources(&memStationUnits{rows: []models.Resource{medic, elsewhere, engine}})
+
+	incident := uuid.New()
+	got, err := h.svc.Alert(context.Background(), incident, models.FireStationAlertRequest{
+		DepartmentID: dept, ServicePointIDs: []uuid.UUID{point.ID},
+	})
+	if err != nil || len(got.Alerted) != 1 {
+		t.Fatalf("alert %#v err %v", got, err)
+	}
+	assertStationUnits(t, got.Alerted[0].Units, medic, engine)
+
+	rows, err := h.svc.List(context.Background(), incident)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("list %#v err %v", rows, err)
+	}
+	assertStationUnits(t, rows[0].Units, medic, engine)
+}
+
+func assertStationUnits(t *testing.T, got []models.FireStationUnit, want ...models.Resource) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("units %#v", got)
+	}
+	for i, unit := range want {
+		if got[i].ID != unit.ID || got[i].Name != unit.Name || got[i].UnitCode != unit.UnitCode || got[i].UniqueID != unit.UniqueID || got[i].Status != unit.Status {
+			t.Fatalf("unit %d %#v", i, got[i])
+		}
+	}
+}
+
+type memStationUnits struct {
+	rows []models.Resource
+}
+
+func (m *memStationUnits) List(_ context.Context, filter models.ResourceListFilter) ([]models.Resource, int64, error) {
+	var rows []models.Resource
+	for _, row := range m.rows {
+		if filter.ServicePointID != nil && (row.ServicePointID == nil || *row.ServicePointID != *filter.ServicePointID) {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	return rows, int64(len(rows)), nil
 }
 
 type alertHarness struct {

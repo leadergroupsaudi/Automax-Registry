@@ -1416,7 +1416,7 @@ paths:
     post:
       tags: [Fire station alerts]
       summary: Assign an incident to every active fire station in a department, or only the selected stations
-      description: Each newly assigned station is written to the dispatch log as `incident_assigned`. Assigning the same station again returns 409.
+      description: Each newly assigned station is written to the dispatch log as `incident_assigned`. Once an incident is assigned to a fire station, assigning it again returns 409, whether the station is the same one or a different one. The first request may still alert every selected station.
       operationId: alertFireStations
       parameters:
         - name: incident_id
@@ -1452,6 +1452,9 @@ paths:
     get:
       tags: [Fire station alerts]
       summary: List fire stations already alerted for an incident
+      description: |
+        Activated Siren Details. Each station includes `units`, the units whose home station is that fire station (`resource.service_point_id`).
+        A station with no units returns `units` as an empty array.
       operationId: listFireStationAlerts
       parameters:
         - name: incident_id
@@ -1461,6 +1464,17 @@ paths:
       responses:
         "200":
           description: Fire station alerts retrieved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Success"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/FireStationAlert"
   /dispatch/logs:
     get:
       tags: [Dispatch logs]
@@ -2090,9 +2104,12 @@ components:
         assignment_id: {type: string, format: uuid, nullable: true, description: Set for a unit offer. Null for a station drop or an incident assigned to a station.}
         incident_id: {type: string, format: uuid, nullable: true}
         resource_id: {type: string, format: uuid, nullable: true, description: The unit. Null when the row is only an incident assigned to a station.}
-        unit_name: {type: string, nullable: true, description: Unit name. Null when the row has no unit.}
+        unit_name: {type: string, nullable: true, description: Unit name for this row. Incident Dispatch Details is one row per unit. Assigning the incident to a station requests every unit there.}
         role: {type: string, nullable: true, enum: [master, supporting]}
-        action: {type: string, enum: [created, status_changed, updated, deleted, station_assigned, station_unassigned, incident_assigned]}
+        action:
+          type: string
+          description: A unit offer is returned as requested. A driver response is accepted, completed, or rejected. Other rows keep the stored action.
+          enum: [requested, accepted, completed, rejected, expired, cancelled, created, status_changed, updated, deleted, station_assigned, station_unassigned, incident_assigned]
         from_status:
           type: string
           nullable: true
@@ -2122,6 +2139,27 @@ components:
           type: string
           nullable: true
         created_at: {type: string, format: date-time}
+    FireStationUnit:
+      type: object
+      description: A unit whose home station is the alerted fire station.
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, description: Unit name shown in Activated Siren Details.}
+        unit_code: {type: string}
+        unique_id: {type: string}
+        status: {type: string}
+    FireStationAlert:
+      type: object
+      properties:
+        service_point_id: {type: string, format: uuid}
+        name: {type: string, description: Fire station name.}
+        radio_id: {type: string}
+        alerted_at: {type: string, format: date-time}
+        units:
+          type: array
+          description: Units that belong to this fire station. Empty when the station has none.
+          items:
+            $ref: "#/components/schemas/FireStationUnit"
     Error:
       type: object
       required: [success, error]

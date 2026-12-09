@@ -1,0 +1,298 @@
+{
+  "info": {
+    "name": "Automax Registry nearest",
+    "description": "Find the nearest on-duty device and the nearest service point from a latitude and longitude. Import this file in Postman and send the requests in each folder from the top. Set typeId before the filtered requests. The device search only returns a resource that is on duty, status available, and inside the search radius.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base", "value": "http://localhost:8082" },
+    { "key": "lat", "value": "12.9725" },
+    { "key": "lng", "value": "77.5946" },
+    { "key": "dept", "value": "11111111-1111-1111-1111-111111111111" },
+    { "key": "typeId", "value": "" },
+    { "key": "limit", "value": "5" }
+  ],
+  "item": [
+    {
+      "name": "Nearest device",
+      "item": [
+        {
+          "name": "Find nearest device",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/resources/nearest?lat={{lat}}&lng={{lng}}&department_id={{dept}}&limit={{limit}}",
+            "description": "Returns on-duty available devices nearest to lat and lng, closest first. department_id is required."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 nearest devices', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.success).to.eql(true);",
+                  "  pm.expect(body.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Find nearest device by type",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/resources/nearest?lat={{lat}}&lng={{lng}}&department_id={{dept}}&resource_type_id={{typeId}}&limit={{limit}}",
+            "description": "Same search, limited to one resource type. Paste a resource type id into the typeId collection variable first."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 nearest devices of this type', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().success).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Find nearest device with latitude and longitude names",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/resources/nearest?latitude={{lat}}&longitude={{lng}}&department_id={{dept}}&limit={{limit}}",
+            "description": "The same search accepts latitude and longitude in place of lat and lng."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with latitude and longitude', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject latitude 91",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/resources/nearest?lat=91&lng={{lng}}&department_id={{dept}}&limit={{limit}}",
+            "description": "Latitude must be between -90 and 90."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 for latitude 91', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error).to.eql('validation failed');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject a missing department",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/resources/nearest?lat={{lat}}&lng={{lng}}&limit={{limit}}",
+            "description": "The device search requires department_id."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 when department_id is missing', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject a department that is not a UUID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/resources/nearest?lat={{lat}}&lng={{lng}}&department_id=not-a-uuid&limit={{limit}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 for a bad department id', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Nearest service point",
+      "item": [
+        {
+          "name": "Find nearest service point",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/service-points/nearest?lat={{lat}}&lng={{lng}}&limit={{limit}}",
+            "description": "Returns stations ordered by geographic distance from lat and lng. No department id is required."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 nearest service points', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.success).to.eql(true);",
+                  "  pm.expect(body.data).to.be.an('array');",
+                  "  if (body.data.length > 1) {",
+                  "    pm.expect(body.data[0].distance_meters).to.be.at.most(body.data[1].distance_meters);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Find nearest service point by type",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/service-points/nearest?lat={{lat}}&lng={{lng}}&limit=10&resourceTypeId={{typeId}}",
+            "description": "Keeps a station only when it has an available resource of this type. resource_type_id is also accepted."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 nearest stations of this type', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().success).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Find nearest service point with latitude and longitude names",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/service-points/nearest?latitude={{lat}}&longitude={{lng}}&limit={{limit}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with latitude and longitude', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject latitude 91",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/service-points/nearest?lat=91&lng={{lng}}&limit={{limit}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 for latitude 91', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject longitude 181",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/service-points/nearest?lat={{lat}}&lng=181&limit={{limit}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 for longitude 181', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject a limit above 100",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/dispatch/service-points/nearest?lat={{lat}}&lng={{lng}}&limit=101"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 when limit is above 100', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

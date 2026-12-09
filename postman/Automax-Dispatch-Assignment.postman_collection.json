@@ -1,0 +1,141 @@
+{
+  "info": {
+    "name": "Automax Dispatch assignment",
+    "description": "Offers a unit to an incident on the registry at http://localhost:8082. No bearer token.\n\nRestart the registry after pulling this API, or Postman will get 404.\n\nRun in order: Health, List units, Offer unit, Get assignment, Accept, Complete, List dispatch log. Delete is optional.\n\nList units saves the first unit id. Offer unit saves the assignment id. incidentId can stay as the sample uuid; the incident itself lives in Automax-Backend.\n\nGET /dispatch/logs is the history. GET /dispatch/assignments is the current offer only.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base", "value": "http://localhost:8082" },
+    { "key": "resourceId", "value": "" },
+    { "key": "incidentId", "value": "22222222-2222-4222-8222-222222222222" },
+    { "key": "assignmentId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base}}/health",
+        "description": "Registry is up when db, redis, and nats are up."
+      }
+    },
+    {
+      "name": "List units",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base}}/dispatch/resources?limit=20&page=1",
+        "description": "Saves the first unit id into resourceId. Create a unit first if this list is empty."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "const body = pm.response.json();",
+            "pm.test('200 units', function () { pm.response.to.have.status(200); });",
+            "const rows = body.data || [];",
+            "if (rows.length > 0) pm.collectionVariables.set('resourceId', rows[0].id);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "Offer unit",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base}}/dispatch/assignments",
+        "description": "Status offered. The unit status becomes offered and nearest search hides it. Expect 201.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"incident_id\": \"{{incidentId}}\",\n  \"resource_id\": \"{{resourceId}}\",\n  \"role\": \"master\",\n  \"status\": \"offered\"\n}"
+        }
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "const body = pm.response.json();",
+            "pm.test('201 offered', function () { pm.response.to.have.status(201); });",
+            "if (body.data && body.data.id) pm.collectionVariables.set('assignmentId', body.data.id);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "List assignments for the incident",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": {
+          "raw": "{{base}}/dispatch/assignments?incident_id={{incidentId}}",
+          "host": ["{{base}}"],
+          "path": ["dispatch", "assignments"],
+          "query": [{ "key": "incident_id", "value": "{{incidentId}}" }]
+        },
+        "description": "Optional filters: resource_id and status."
+      }
+    },
+    {
+      "name": "Get assignment",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base}}/dispatch/assignments/{{assignmentId}}",
+        "description": "Send Offer unit first so assignmentId is set."
+      }
+    },
+    {
+      "name": "Accept",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base}}/dispatch/assignments/{{assignmentId}}",
+        "description": "The unit status becomes dispatched.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"incident_id\": \"{{incidentId}}\",\n  \"resource_id\": \"{{resourceId}}\",\n  \"role\": \"master\",\n  \"status\": \"accepted\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Complete",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base}}/dispatch/assignments/{{assignmentId}}",
+        "description": "The unit goes back to available when it has no other open assignment.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"incident_id\": \"{{incidentId}}\",\n  \"resource_id\": \"{{resourceId}}\",\n  \"role\": \"master\",\n  \"status\": \"completed\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Delete",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{base}}/dispatch/assignments/{{assignmentId}}",
+        "description": "Optional. Removes the assignment row. The log keeps a deleted row."
+      }
+    },
+    {
+      "name": "List dispatch log",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": {
+          "raw": "{{base}}/dispatch/logs?incident_id={{incidentId}}",
+          "host": ["{{base}}"],
+          "path": ["dispatch", "logs"],
+          "query": [{ "key": "incident_id", "value": "{{incidentId}}" }]
+        },
+        "description": "History for this incident, oldest first. Optional filters: resource_id, assignment_id, fire_station_id. Unit rows include unit_name. Incident Dispatch Details uses rows with assignment_id: fire_station_name, unit_name, and to_status (offered = Requested, accepted = Accepted, completed = Completed). Frontend calls Automax-Backend GET /api/v1/dispatch/logs?incident_id={{incidentId}}. Activated Siren Details is GET /api/v1/dispatch/incidents/{{incidentId}}/fire-station-alerts. Each station includes units (id, name, unit_code, unique_id, status) for the units whose home station is that fire station, plus name and alerted_at."
+      }
+    }
+  ]
+}

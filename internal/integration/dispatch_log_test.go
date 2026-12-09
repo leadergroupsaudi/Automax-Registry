@@ -55,8 +55,8 @@ func TestDispatchLog(t *testing.T) {
 	}
 	rows = rows[1:]
 	want := []struct{ action, from, to, role string }{
-		{"created", "", "offered", "master"},
-		{"status_changed", "offered", "accepted", "master"},
+		{"requested", "", "offered", "master"},
+		{"accepted", "offered", "accepted", "master"},
 		{"updated", "accepted", "accepted", "supporting"},
 		{"deleted", "accepted", "", "supporting"},
 	}
@@ -147,8 +147,36 @@ func TestDispatchLogStationDrop(t *testing.T) {
 	requireStatus(t, do(t, app, http.MethodPost, "/dispatch/incidents/"+incident+"/fire-station-alerts", fmt.Sprintf(
 		`{"department_id":"%s","all":false,"service_point_ids":["%s"]}`, dept, stationA)), http.StatusOK)
 	incidentRows := logRows(t, requireStatus(t, do(t, app, http.MethodGet, "/dispatch/logs?incident_id="+incident, ""), http.StatusOK))
-	if len(incidentRows) != 1 || incidentRows[0]["action"] != "incident_assigned" || incidentRows[0]["fire_station_id"] != stationA || incidentRows[0]["fire_station_name"] != "Station A" {
+	if len(incidentRows) != 1 || incidentRows[0]["action"] != "requested" || incidentRows[0]["fire_station_id"] != stationA || incidentRows[0]["fire_station_name"] != "Station A" || incidentRows[0]["unit_name"] != "Engine 4" {
 		t.Fatalf("incident assign %#v", incidentRows)
+	}
+}
+
+func TestIncidentIsNotAssignedToASecondFireStation(t *testing.T) {
+	truncate(t)
+	app := newApp(nil)
+	dept := uuid.New().String()
+	incident := uuid.New().String()
+	first := dataID(t, requireStatus(t, do(t, app, http.MethodPost, "/dispatch/service-points", fmt.Sprintf(
+		`{"name":"Station A","department_id":"%s","radio_id":"A1","location":{"lat":12.97,"lng":77.59}}`, dept)), http.StatusCreated))
+	second := dataID(t, requireStatus(t, do(t, app, http.MethodPost, "/dispatch/service-points", fmt.Sprintf(
+		`{"name":"Station B","department_id":"%s","radio_id":"B1","location":{"lat":12.98,"lng":77.60}}`, dept)), http.StatusCreated))
+
+	requireStatus(t, do(t, app, http.MethodPost, "/dispatch/incidents/"+incident+"/fire-station-alerts", fmt.Sprintf(
+		`{"department_id":"%s","all":false,"service_point_ids":["%s"]}`, dept, first)), http.StatusOK)
+	same := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/incidents/"+incident+"/fire-station-alerts", fmt.Sprintf(
+		`{"department_id":"%s","all":false,"service_point_ids":["%s"]}`, dept, first)), http.StatusConflict)
+	if same["error"] != "incident is already assigned to this fire station" {
+		t.Fatalf("same station %#v", same["error"])
+	}
+	other := requireStatus(t, do(t, app, http.MethodPost, "/dispatch/incidents/"+incident+"/fire-station-alerts", fmt.Sprintf(
+		`{"department_id":"%s","all":false,"service_point_ids":["%s"]}`, dept, second)), http.StatusConflict)
+	if other["error"] != "incident is already assigned to another fire station" {
+		t.Fatalf("other station %#v", other["error"])
+	}
+	rows := logRows(t, requireStatus(t, do(t, app, http.MethodGet, "/dispatch/logs?incident_id="+incident, ""), http.StatusOK))
+	if len(rows) != 1 || rows[0]["fire_station_id"] != first || rows[0]["action"] != "incident_assigned" {
+		t.Fatalf("log %#v", rows)
 	}
 }
 

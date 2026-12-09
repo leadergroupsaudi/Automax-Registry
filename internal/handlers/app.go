@@ -102,6 +102,7 @@ func NewApp(db *gorm.DB, pub services.Publisher, health HealthTargets, allowOrig
 	dispatchAssignmentHandler := NewDispatchAssignmentHandler(dispatchAssignmentSvc)
 	fireStationAlerts := repository.NewFireStationAlertRepository(db)
 	fireStationAlertSvc := services.NewFireStationAlertService(servicePoints, fireStationAlerts)
+	fireStationAlertSvc.UseResources(resources)
 	fireStationAlertHandler := NewFireStationAlertHandler(fireStationAlertSvc)
 	dispatchLogSvc := services.NewDispatchLogService(dispatchLogs)
 	dispatchLogSvc.UseFireStations(fireStationAlerts, resources)
@@ -109,6 +110,7 @@ func NewApp(db *gorm.DB, pub services.Publisher, health HealthTargets, allowOrig
 	servicePointSvc.UseDispatchLog(dispatchLogSvc)
 	resourceSvc.UseDispatchLog(dispatchLogSvc)
 	fireStationAlertSvc.UseDispatchLog(dispatchLogSvc)
+	fireStationAlertSvc.UseAssignments(dispatchAssignmentSvc)
 	var nearestHandler *NearestHandler
 	if nearest != nil {
 		nearestHandler = NewNearestHandler(nearest)

@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"sort"
+	"strings"
 
 	"github.com/automax/registry/internal/models"
 	"github.com/automax/registry/internal/repository"
@@ -33,17 +35,90 @@ func (s *DispatchLogService) List(ctx context.Context, filter models.DispatchLog
 	}
 	stations := s.stationsByIncident(ctx, rows)
 	units := s.unitsByResource(ctx, rows)
+	stationUnits, err := s.unitsAtStation(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	offered := map[unitKey]struct{}{}
+	for _, row := range rows {
+		if row.ToStatus != nil && *row.ToStatus == models.DispatchOffered {
+			offered[unitKey{incident: logID(row.IncidentID), resource: logID(row.ResourceID)}] = struct{}{}
+		}
+	}
+	expanded := map[unitKey]struct{}{}
 	out := make([]models.DispatchLogResponse, 0, len(rows))
 	for _, row := range rows {
+		if row.Action == models.DispatchLogIncidentAssigned && row.FireStationID != nil {
+			stationID := *row.FireStationID
+			atStation := stationUnits[stationID]
+			if len(atStation) == 0 {
+				item := row.Response()
+				out = append(out, item)
+				continue
+			}
+			incidentID := logID(row.IncidentID)
+			key := unitKey{incident: incidentID, resource: stationID}
+			if _, done := expanded[key]; done {
+				continue
+			}
+			expanded[key] = struct{}{}
+			for _, unit := range atStation {
+				if _, ok := offered[unitKey{incident: incidentID, resource: unit.id}]; ok {
+					continue
+				}
+				name := unit.name
+				resourceID := unit.id
+				offeredStatus := models.DispatchOffered
+				out = append(out, models.DispatchLogResponse{
+					ID:              uuid.New(),
+					IncidentID:      row.IncidentID,
+					ResourceID:      &resourceID,
+					UnitName:        &name,
+					Action:          dispatchDetailRequested,
+					ToStatus:        &offeredStatus,
+					FireStationID:   row.FireStationID,
+					FireStationName: row.FireStationName,
+					CreatedAt:       row.CreatedAt,
+				})
+			}
+			continue
+		}
 		item := row.Response()
 		unit := units[logID(row.ResourceID)]
 		item.UnitName = textPtr(unit.name)
 		if item.FireStationID == nil {
 			item.FireStationID, item.FireStationName = pickFireStation(stations[logID(row.IncidentID)], unit.home)
 		}
+		if action := detailAction(row.Action, row.ToStatus); action != "" {
+			item.Action = action
+		}
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+const dispatchDetailRequested = "requested"
+
+func detailAction(action string, to *string) string {
+	if to == nil || (action != models.DispatchLogCreated && action != models.DispatchLogStatusChanged) {
+		return ""
+	}
+	switch *to {
+	case models.DispatchOffered:
+		return dispatchDetailRequested
+	case models.DispatchAccepted:
+		return "accepted"
+	case models.DispatchCompleted:
+		return "completed"
+	case models.DispatchRejected:
+		return "rejected"
+	case models.DispatchExpired:
+		return "expired"
+	case models.DispatchCancelled:
+		return "cancelled"
+	default:
+		return ""
+	}
 }
 
 // RecordUnitStation writes the drag of a unit onto or off a fire station.
@@ -141,6 +216,53 @@ func (s *DispatchLogService) unitsByResource(ctx context.Context, rows []models.
 		out[resourceID] = unit
 	}
 	return out
+}
+
+type stationUnit struct {
+	id   uuid.UUID
+	name string
+}
+
+type unitKey struct {
+	incident uuid.UUID
+	resource uuid.UUID
+}
+
+// unitsAtStation is the units whose home station is on an incident assignment row.
+func (s *DispatchLogService) unitsAtStation(ctx context.Context, rows []models.DispatchLog) (map[uuid.UUID][]stationUnit, error) {
+	out := map[uuid.UUID][]stationUnit{}
+	if s == nil || s.resources == nil {
+		return out, nil
+	}
+	for _, row := range rows {
+		if row.Action != models.DispatchLogIncidentAssigned || row.FireStationID == nil || *row.FireStationID == uuid.Nil {
+			continue
+		}
+		stationID := *row.FireStationID
+		if _, ok := out[stationID]; ok {
+			continue
+		}
+		found, _, err := s.resources.List(ctx, models.ResourceListFilter{ServicePointID: &stationID})
+		if err != nil {
+			return nil, err
+		}
+		units := make([]stationUnit, 0, len(found))
+		for _, unit := range found {
+			name := strings.TrimSpace(unit.Name)
+			if name == "" || !unit.IsActive {
+				continue
+			}
+			units = append(units, stationUnit{id: unit.ID, name: name})
+		}
+		sort.Slice(units, func(i, j int) bool {
+			if units[i].name == units[j].name {
+				return units[i].id.String() < units[j].id.String()
+			}
+			return units[i].name < units[j].name
+		})
+		out[stationID] = units
+	}
+	return out, nil
 }
 
 func logID(id *uuid.UUID) uuid.UUID {

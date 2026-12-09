@@ -28,12 +28,23 @@ type FireStationAlert struct {
 
 func (FireStationAlert) TableName() string { return "fire_station_alert" }
 
+// FireStationUnit is a unit whose home station is the alerted fire station.
+type FireStationUnit struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	UnitCode string    `json:"unit_code"`
+	UniqueID string    `json:"unique_id"`
+	Status   string    `json:"status"`
+}
+
 // FireStationAlertResponse is one alerted station returned to the dispatcher.
+// Units are the units that belong to this fire station.
 type FireStationAlertResponse struct {
-	ServicePointID uuid.UUID `json:"service_point_id"`
-	Name           string    `json:"name"`
-	RadioID        string    `json:"radio_id"`
-	AlertedAt      time.Time `json:"alerted_at"`
+	ServicePointID uuid.UUID         `json:"service_point_id"`
+	Name           string            `json:"name"`
+	RadioID        string            `json:"radio_id"`
+	AlertedAt      time.Time         `json:"alerted_at"`
+	Units          []FireStationUnit `json:"units"`
 }
 
 func (a FireStationAlert) Response() FireStationAlertResponse {
@@ -42,6 +53,7 @@ func (a FireStationAlert) Response() FireStationAlertResponse {
 		Name:           a.Name,
 		RadioID:        a.RadioID,
 		AlertedAt:      a.CreatedAt,
+		Units:          []FireStationUnit{},
 	}
 }
 

@@ -159,14 +159,16 @@ func (s *ResourceService) logIncidentStation(ctx context.Context, incidentID, st
 	if s == nil || s.logs == nil || incidentID == uuid.Nil || stationID == uuid.Nil {
 		return nil
 	}
-	rows, err := s.logs.List(ctx, models.DispatchLogFilter{IncidentID: &incidentID, FireStationID: &stationID})
+	rows, err := s.logs.List(ctx, models.DispatchLogFilter{IncidentID: &incidentID})
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if row.Action == models.DispatchLogIncidentAssigned {
-			return nil
+		if row.Action != models.DispatchLogIncidentAssigned || row.FireStationID == nil {
+			continue
 		}
+		// One incident stays on the station it was first assigned to.
+		return nil
 	}
 	name, err := s.stationName(ctx, stationID)
 	if repository.IsNotFound(err) {

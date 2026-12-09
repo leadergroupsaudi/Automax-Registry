@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
@@ -31,6 +32,55 @@ type DispatchAssignmentService struct {
 
 func NewDispatchAssignmentService(repo repository.DispatchAssignmentRepository, resources repository.ResourceRepository) *DispatchAssignmentService {
 	return &DispatchAssignmentService{repo: repo, resources: resources}
+}
+
+// OfferStationUnits sends the incident request to every active unit at the station.
+// The first unit that can take it is master. The others are supporting. Each offer
+// is Requested until that unit's driver accepts or completes it.
+func (s *DispatchAssignmentService) OfferStationUnits(ctx context.Context, incidentID, stationID uuid.UUID) error {
+	if s == nil || s.repo == nil || s.resources == nil || incidentID == uuid.Nil || stationID == uuid.Nil {
+		return nil
+	}
+	found, _, err := s.resources.List(ctx, models.ResourceListFilter{ServicePointID: &stationID})
+	if err != nil {
+		return err
+	}
+	sort.Slice(found, func(i, j int) bool {
+		if found[i].Name == found[j].Name {
+			return found[i].ID.String() < found[j].ID.String()
+		}
+		return found[i].Name < found[j].Name
+	})
+	masterTaken, err := s.repo.HasOpenMaster(ctx, incidentID, uuid.Nil)
+	if err != nil {
+		return err
+	}
+	for _, unit := range found {
+		if !unit.IsActive || unit.Status == models.ResourceMaintenance {
+			continue
+		}
+		busy, err := s.repo.HasOpen(ctx, unit.ID, uuid.Nil)
+		if err != nil {
+			return err
+		}
+		if busy {
+			continue
+		}
+		role := models.DispatchSupporting
+		if !masterTaken {
+			role = models.DispatchMaster
+			masterTaken = true
+		}
+		if _, err := s.Create(ctx, models.DispatchAssignmentWriteRequest{
+			IncidentID: incidentID,
+			ResourceID: unit.ID,
+			Role:       role,
+			Status:     models.DispatchOffered,
+		}); err != nil {
+			log.Printf("registry: station unit offer skipped incident_id=%s resource_id=%s err=%v", incidentID, unit.ID, err)
+		}
+	}
+	return nil
 }
 
 func (s *DispatchAssignmentService) UseLogs(logs repository.DispatchLogRepository) {
