@@ -13,6 +13,7 @@ type FireStationAlertRequest struct {
 	IncidentID      *uuid.UUID  `json:"incident_id"`
 	All             bool        `json:"all"`
 	ServicePointIDs []uuid.UUID `json:"service_point_ids"`
+	UserName        string      `json:"user_name"`
 }
 
 // FireStationAlert is one station that has been alerted for an incident.

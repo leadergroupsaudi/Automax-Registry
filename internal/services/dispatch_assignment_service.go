@@ -37,7 +37,7 @@ func NewDispatchAssignmentService(repo repository.DispatchAssignmentRepository, 
 // OfferStationUnits sends the incident request to every active unit at the station.
 // The first unit that can take it is master. The others are supporting. Each offer
 // is Requested until that unit's driver accepts or completes it.
-func (s *DispatchAssignmentService) OfferStationUnits(ctx context.Context, incidentID, stationID uuid.UUID) error {
+func (s *DispatchAssignmentService) OfferStationUnits(ctx context.Context, incidentID, stationID uuid.UUID, actorName string) error {
 	if s == nil || s.repo == nil || s.resources == nil || incidentID == uuid.Nil || stationID == uuid.Nil {
 		return nil
 	}
@@ -72,10 +72,11 @@ func (s *DispatchAssignmentService) OfferStationUnits(ctx context.Context, incid
 			masterTaken = true
 		}
 		if _, err := s.Create(ctx, models.DispatchAssignmentWriteRequest{
-			IncidentID: incidentID,
-			ResourceID: unit.ID,
-			Role:       role,
-			Status:     models.DispatchOffered,
+			IncidentID:     incidentID,
+			ResourceID:     unit.ID,
+			Role:           role,
+			Status:         models.DispatchOffered,
+			AcceptedByName: actorName,
 		}); err != nil {
 			log.Printf("registry: station unit offer skipped incident_id=%s resource_id=%s err=%v", incidentID, unit.ID, err)
 		}
@@ -374,6 +375,9 @@ func (s *DispatchAssignmentService) record(ctx context.Context, action string, f
 			entry.AcceptedByID = s.driverID(ctx, to.ResourceID)
 		}
 	}
+	source := dispatchLogSource(action, entry.ToStatus)
+	entry.Source = &source
+	entry.UserName = textPtr(req.AcceptedByName)
 	return s.logs.Create(ctx, entry)
 }
 

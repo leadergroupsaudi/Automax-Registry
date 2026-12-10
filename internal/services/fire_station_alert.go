@@ -135,7 +135,7 @@ func (s *FireStationAlertService) record(ctx context.Context, incidentID uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	if err := s.recordLogs(ctx, incidentID, alerted); err != nil {
+	if err := s.recordLogs(ctx, incidentID, alerted, req.UserName); err != nil {
 		log.Printf("registry: fire station assignment log failed incident_id=%s err=%v", incidentID, err)
 		return nil, err
 	}
@@ -170,18 +170,18 @@ func (s *FireStationAlertService) assignedStations(ctx context.Context, incident
 	return assigned, nil
 }
 
-func (s *FireStationAlertService) recordLogs(ctx context.Context, incidentID uuid.UUID, alerted []models.FireStationAlertResponse) error {
+func (s *FireStationAlertService) recordLogs(ctx context.Context, incidentID uuid.UUID, alerted []models.FireStationAlertResponse, userName string) error {
 	if s == nil || s.logs == nil || incidentID == uuid.Nil {
 		return nil
 	}
 	for _, station := range alerted {
-		if err := s.logs.RecordIncidentStation(ctx, incidentID, station.ServicePointID, station.Name); err != nil {
+		if err := s.logs.RecordIncidentStation(ctx, incidentID, station.ServicePointID, station.Name, userName); err != nil {
 			return err
 		}
 		if s.assignments == nil {
 			continue
 		}
-		if err := s.assignments.OfferStationUnits(ctx, incidentID, station.ServicePointID); err != nil {
+		if err := s.assignments.OfferStationUnits(ctx, incidentID, station.ServicePointID, userName); err != nil {
 			log.Printf("registry: station unit offer failed incident_id=%s station_id=%s err=%v", incidentID, station.ServicePointID, err)
 			return err
 		}

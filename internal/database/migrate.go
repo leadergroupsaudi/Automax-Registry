@@ -53,6 +53,9 @@ var migration0014 string
 //go:embed sql/0015_resource_type_case.sql
 var migration0015 string
 
+//go:embed sql/0016_dispatch_log_user.sql
+var migration0016 string
+
 func Migrate(db *gorm.DB) error {
 	if err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -81,6 +84,7 @@ func Migrate(db *gorm.DB) error {
 		{"0013_dispatch_log_actor", migration0013},
 		{"0014_dispatch_log_station", migration0014},
 		{"0015_resource_type_case", migration0015},
+		{"0016_dispatch_log_user", migration0016},
 	}
 	for _, m := range migrations {
 		var applied int64

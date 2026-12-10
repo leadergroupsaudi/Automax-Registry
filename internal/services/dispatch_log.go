@@ -52,8 +52,7 @@ func (s *DispatchLogService) List(ctx context.Context, filter models.DispatchLog
 			stationID := *row.FireStationID
 			atStation := stationUnits[stationID]
 			if len(atStation) == 0 {
-				item := row.Response()
-				out = append(out, item)
+				out = append(out, finishLog(row.Response()))
 				continue
 			}
 			incidentID := logID(row.IncidentID)
@@ -69,7 +68,7 @@ func (s *DispatchLogService) List(ctx context.Context, filter models.DispatchLog
 				name := unit.name
 				resourceID := unit.id
 				offeredStatus := models.DispatchOffered
-				out = append(out, models.DispatchLogResponse{
+				out = append(out, finishLog(models.DispatchLogResponse{
 					ID:              uuid.New(),
 					IncidentID:      row.IncidentID,
 					ResourceID:      &resourceID,
@@ -78,8 +77,10 @@ func (s *DispatchLogService) List(ctx context.Context, filter models.DispatchLog
 					ToStatus:        &offeredStatus,
 					FireStationID:   row.FireStationID,
 					FireStationName: row.FireStationName,
+					UserName:        row.UserName,
+					Source:          row.Source,
 					CreatedAt:       row.CreatedAt,
-				})
+				}))
 			}
 			continue
 		}
@@ -92,9 +93,36 @@ func (s *DispatchLogService) List(ctx context.Context, filter models.DispatchLog
 		if action := detailAction(row.Action, row.ToStatus); action != "" {
 			item.Action = action
 		}
-		out = append(out, item)
+		out = append(out, finishLog(item))
 	}
 	return out, nil
+}
+
+// finishLog fills the user and the source when an older row did not store them.
+// The user is the person who accepted, when that is all the row recorded.
+// The source is Driver for an accept, a complete, or a reject, and Dispatcher otherwise.
+func finishLog(item models.DispatchLogResponse) models.DispatchLogResponse {
+	if item.UserName == nil {
+		item.UserName = item.AcceptedByName
+	}
+	if item.Source == nil || strings.TrimSpace(*item.Source) == "" {
+		src := dispatchLogSource(item.Action, item.ToStatus)
+		item.Source = &src
+	}
+	return item
+}
+
+func dispatchLogSource(action string, to *string) string {
+	shown := action
+	if mapped := detailAction(action, to); mapped != "" {
+		shown = mapped
+	}
+	switch shown {
+	case models.DispatchAccepted, models.DispatchCompleted, models.DispatchRejected:
+		return models.DispatchSourceDriver
+	default:
+		return models.DispatchSourceDispatcher
+	}
 }
 
 const dispatchDetailRequested = "requested"
@@ -132,26 +160,31 @@ func (s *DispatchLogService) RecordUnitStation(ctx context.Context, resourceID, 
 	}
 	resource := resourceID
 	station := stationID
+	source := models.DispatchSourceDispatcher
 	return s.repo.Create(ctx, &models.DispatchLog{
 		ResourceID:      &resource,
 		FireStationID:   &station,
 		FireStationName: textPtr(stationName),
 		Action:          action,
+		Source:          &source,
 	})
 }
 
 // RecordIncidentStation writes that an incident was assigned to a fire station.
-func (s *DispatchLogService) RecordIncidentStation(ctx context.Context, incidentID, stationID uuid.UUID, stationName string) error {
+func (s *DispatchLogService) RecordIncidentStation(ctx context.Context, incidentID, stationID uuid.UUID, stationName, userName string) error {
 	if s == nil || s.repo == nil || incidentID == uuid.Nil || stationID == uuid.Nil {
 		return nil
 	}
 	incident := incidentID
 	station := stationID
+	source := models.DispatchSourceDispatcher
 	return s.repo.Create(ctx, &models.DispatchLog{
 		IncidentID:      &incident,
 		FireStationID:   &station,
 		FireStationName: textPtr(stationName),
 		Action:          models.DispatchLogIncidentAssigned,
+		UserName:        textPtr(userName),
+		Source:          &source,
 	})
 }
 

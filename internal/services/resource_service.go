@@ -177,7 +177,7 @@ func (s *ResourceService) logIncidentStation(ctx context.Context, incidentID, st
 	if err != nil {
 		return err
 	}
-	return s.logs.RecordIncidentStation(ctx, incidentID, stationID, name)
+	return s.logs.RecordIncidentStation(ctx, incidentID, stationID, name, "")
 }
 
 // IncidentIDs returns the incident ids recorded for a resource at a service point.

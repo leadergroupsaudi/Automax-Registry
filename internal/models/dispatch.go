@@ -33,6 +33,9 @@ const (
 	DispatchLogStationUnassigned = "station_unassigned"
 	DispatchLogIncidentAssigned  = "incident_assigned"
 
+	DispatchSourceDispatcher = "Dispatcher"
+	DispatchSourceDriver     = "Driver"
+
 	AssignmentScheduled = "scheduled"
 	AssignmentActive    = "active"
 	AssignmentCompleted = "completed"
@@ -747,6 +750,8 @@ type DispatchLog struct {
 	FireStationName *string    `gorm:"column:fire_station_name;type:varchar(255)" json:"fire_station_name"`
 	AcceptedByID    *uuid.UUID `gorm:"column:accepted_by_id;type:uuid" json:"accepted_by_id"`
 	AcceptedByName  *string    `gorm:"column:accepted_by_name;type:varchar(255)" json:"accepted_by_name"`
+	UserName        *string    `gorm:"column:user_name;type:varchar(255)" json:"user_name"`
+	Source          *string    `gorm:"column:source;type:varchar(30)" json:"source"`
 	CreatedAt       time.Time  `gorm:"column:created_at;not null" json:"created_at"`
 }
 
@@ -776,6 +781,8 @@ func (l DispatchLog) Response() DispatchLogResponse {
 		FireStationName: l.FireStationName,
 		AcceptedByID:    l.AcceptedByID,
 		AcceptedByName:  l.AcceptedByName,
+		UserName:        l.UserName,
+		Source:          l.Source,
 		CreatedAt:       l.CreatedAt,
 	}
 }
@@ -800,6 +807,8 @@ type DispatchLogResponse struct {
 	FireStationName *string    `json:"fire_station_name"`
 	AcceptedByID    *uuid.UUID `json:"accepted_by_id"`
 	AcceptedByName  *string    `json:"accepted_by_name"`
+	UserName        *string    `json:"user_name"`
+	Source          *string    `json:"source"`
 	CreatedAt       time.Time  `json:"created_at"`
 }
 

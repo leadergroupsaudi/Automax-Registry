@@ -69,11 +69,14 @@ func TestDispatchLog(t *testing.T) {
 			t.Fatalf("row %d station %#v", i, item)
 		}
 		if i == 1 {
-			if item["accepted_by_id"] != acceptedBy || item["accepted_by_name"] != "Amina Noor" {
+			if item["accepted_by_id"] != acceptedBy || item["accepted_by_name"] != "Amina Noor" || item["user_name"] != "Amina Noor" || item["source"] != "Driver" {
 				t.Fatalf("row %d acceptor %#v", i, item)
 			}
 		} else if item["accepted_by_id"] != nil || item["accepted_by_name"] != nil {
 			t.Fatalf("row %d should not name an acceptor %#v", i, item)
+		}
+		if i == 0 && (item["source"] != "Dispatcher" || item["user_name"] != nil) {
+			t.Fatalf("row %d request %#v", i, item)
 		}
 		if got, _ := item["from_status"].(string); got != want[i].from {
 			t.Fatalf("row %d from_status %#v", i, item["from_status"])
@@ -178,6 +181,100 @@ func TestIncidentIsNotAssignedToASecondFireStation(t *testing.T) {
 	if len(rows) != 1 || rows[0]["fire_station_id"] != first || rows[0]["action"] != "incident_assigned" {
 		t.Fatalf("log %#v", rows)
 	}
+}
+
+func TestDispatchLogForEachUnit(t *testing.T) {
+	truncate(t)
+	app := newApp(nil)
+	dept := uuid.New().String()
+	incident := uuid.New().String()
+	typeID := dataID(t, requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resource-types", fmt.Sprintf(
+		`{"name":"Engine","department_id":"%s"}`, dept)), http.StatusCreated))
+	station := dataID(t, requireStatus(t, do(t, app, http.MethodPost, "/dispatch/service-points", fmt.Sprintf(
+		`{"name":"Station A","department_id":"%s","radio_id":"A1","location":{"lat":12.97,"lng":77.59}}`, dept)), http.StatusCreated))
+	makeUnit := func(name, unique, plate, chassis string) string {
+		t.Helper()
+		thingID := dataID(t, requireStatus(t, do(t, app, http.MethodPost, "/registry/things", fmt.Sprintf(
+			`{"name":"%s","type":"vehicle","department_id":"%s"}`, name, dept)), http.StatusCreated))
+		return dataID(t, requireStatus(t, do(t, app, http.MethodPost, "/dispatch/resources", fmt.Sprintf(
+			`{"thing_id":"%s","resource_type_id":"%s","name":"%s","unique_id":"%s","plate_number":"%s","chassis_number":"%s"}`, thingID, typeID, name, unique, plate, chassis)), http.StatusCreated))
+	}
+	engine1 := makeUnit("Engine 1", "UNIT-1", "ENG-1", "CHS1")
+	engine2 := makeUnit("Engine 2", "UNIT-2", "ENG-2", "CHS2")
+	engine3 := makeUnit("Engine 3", "UNIT-3", "ENG-3", "CHS3")
+	engine4 := makeUnit("Engine 4", "UNIT-4", "ENG-4", "CHS4")
+	engine5 := makeUnit("Engine 5", "UNIT-5", "ENG-5", "CHS5")
+	requireStatus(t, do(t, app, http.MethodPut, "/dispatch/service-points/"+station, fmt.Sprintf(
+		`{"name":"Station A","department_id":"%s","location":{"lat":12.97,"lng":77.59},"resource_ids":["%s","%s","%s","%s","%s"]}`, dept, engine1, engine2, engine3, engine4, engine5)), http.StatusOK)
+
+	requireStatus(t, do(t, app, http.MethodPost, "/dispatch/incidents/"+incident+"/fire-station-alerts", fmt.Sprintf(
+		`{"department_id":"%s","all":false,"service_point_ids":["%s"],"user_name":"Call Agent"}`, dept, station)), http.StatusOK)
+
+	requested := logRows(t, requireStatus(t, do(t, app, http.MethodGet, "/dispatch/logs?incident_id="+incident, ""), http.StatusOK))
+	if len(requested) != 5 {
+		t.Fatalf("requested %#v", requested)
+	}
+	for _, name := range []string{"Engine 1", "Engine 2", "Engine 3", "Engine 4", "Engine 5"} {
+		row := findUnitAction(t, requested, name, "requested")
+		if row["fire_station_name"] != "Station A" || row["source"] != "Dispatcher" || row["user_name"] != "Call Agent" {
+			t.Fatalf("%s %#v", name, row)
+		}
+	}
+
+	listed := logRows(t, requireStatus(t, do(t, app, http.MethodGet, "/dispatch/assignments?incident_id="+incident, ""), http.StatusOK))
+	type offer struct{ id, role string }
+	byUnit := map[string]offer{}
+	for _, row := range listed {
+		resourceID, _ := row["resource_id"].(string)
+		id, _ := row["id"].(string)
+		role, _ := row["role"].(string)
+		byUnit[resourceID] = offer{id: id, role: role}
+	}
+	putStatus := func(resourceID, status, user string) {
+		t.Helper()
+		offer := byUnit[resourceID]
+		requireStatus(t, do(t, app, http.MethodPut, "/dispatch/assignments/"+offer.id, fmt.Sprintf(
+			`{"incident_id":"%s","resource_id":"%s","role":"%s","status":"%s","accepted_by_name":"%s"}`, incident, resourceID, offer.role, status, user)), http.StatusOK)
+	}
+	putStatus(engine1, "accepted", "Driver One")
+	putStatus(engine1, "completed", "Driver One")
+	putStatus(engine2, "rejected", "Driver Two")
+	putStatus(engine4, "expired", "Call Agent")
+	putStatus(engine5, "cancelled", "Call Agent")
+
+	rows := logRows(t, requireStatus(t, do(t, app, http.MethodGet, "/dispatch/logs?incident_id="+incident, ""), http.StatusOK))
+	want := []struct{ unit, action, user, source string }{
+		{"Engine 1", "requested", "Call Agent", "Dispatcher"},
+		{"Engine 1", "accepted", "Driver One", "Driver"},
+		{"Engine 1", "completed", "Driver One", "Driver"},
+		{"Engine 2", "requested", "Call Agent", "Dispatcher"},
+		{"Engine 2", "rejected", "Driver Two", "Driver"},
+		{"Engine 3", "requested", "Call Agent", "Dispatcher"},
+		{"Engine 4", "requested", "Call Agent", "Dispatcher"},
+		{"Engine 4", "expired", "Call Agent", "Dispatcher"},
+		{"Engine 5", "requested", "Call Agent", "Dispatcher"},
+		{"Engine 5", "cancelled", "Call Agent", "Dispatcher"},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %d %#v", len(rows), rows)
+	}
+	for _, w := range want {
+		row := findUnitAction(t, rows, w.unit, w.action)
+		if row["user_name"] != w.user || row["source"] != w.source || row["fire_station_name"] != "Station A" || row["created_at"] == nil || row["created_at"] == "" {
+			t.Fatalf("%s %s %#v", w.unit, w.action, row)
+		}
+	}
+}
+
+func findUnitAction(t *testing.T, rows []map[string]any, unit, action string) map[string]any {
+	t.Helper()
+	for _, row := range rows {
+		if row["unit_name"] == unit && row["action"] == action {
+			return row
+		}
+	}
+	t.Fatalf("missing %s %s in %#v", unit, action, rows)
+	return nil
 }
 
 func logRows(t *testing.T, body map[string]any) []map[string]any {
